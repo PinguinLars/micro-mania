@@ -1,9 +1,9 @@
 use crate::display;
-use defmt::info;
+use defmt::{info, Format};
 use embassy_time::Timer;
 use microbit_bsp::Button;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Format)]
 pub enum ButtonId {
     A,
     B,
@@ -11,23 +11,16 @@ pub enum ButtonId {
 
 #[derive(Copy, Clone)]
 pub enum ButtonEvent {
-    Pressed(ButtonId),
-    Released(ButtonId),
+    Pressed,
+    Released,
 }
 
 pub async fn button(mut b: Button, id: ButtonId) {
     loop {
         b.wait_for_low().await;
-        info!(
-            "Button {} pressed (fut)",
-            match id {
-                ButtonId::A => "A",
-                ButtonId::B => "B",
-            }
-        );
-        display::signal(ButtonEvent::Pressed(id));
-        Timer::after_millis(200).await;
+        display::signal(id, ButtonEvent::Pressed);
+        Timer::after_millis(100).await;
         b.wait_for_high().await;
-        display::signal(ButtonEvent::Released(id));
+        display::signal(id, ButtonEvent::Released);
     }
 }

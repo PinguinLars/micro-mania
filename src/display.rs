@@ -1,40 +1,40 @@
 use crate::buttons::{ButtonEvent, ButtonId};
+use cortex_m::asm::delay;
+use defmt::info;
+use embassy_futures::select;
+use embassy_futures::select::{Select, select};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, WithTimeout};
-use microbit_bsp::{LedMatrix, display::fonts};
-static SIGNAL: Signal<ThreadModeRawMutex, ButtonEvent> = Signal::new();
+use embassy_time::{Duration, TimeoutError, WithTimeout};
+use microbit_bsp::{Button, LedMatrix, display::fonts};
+use select::Either;
 
-pub fn signal(b: ButtonEvent) {
-    SIGNAL.signal(b)
+static SIGNAL_A: Signal<ThreadModeRawMutex, ButtonEvent> = Signal::new();
+static SIGNAL_B: Signal<ThreadModeRawMutex, ButtonEvent> = Signal::new();
+
+pub fn signal(btn: ButtonId, event: ButtonEvent) {
+    match btn {
+        ButtonId::A => SIGNAL_A.signal(event),
+        ButtonId::B => SIGNAL_B.signal(event),
+    }
 }
 
 #[embassy_executor::task]
 pub async fn display_task(mut matrix: LedMatrix) {
-    let delay = Duration::from_millis(50);
-    let time = Duration::from_millis(200);
-    let mut buttons_pressed: (bool, bool) = (false, false);
+    let delay = Duration::from_millis(100);
+    let mut pressed_buttons = (false, false);
     loop {
-        if let Ok(v) = SIGNAL.wait().with_timeout(delay).await {
-            match v {
-                ButtonEvent::Pressed(ButtonId::A) => buttons_pressed.0 = true,
-                ButtonEvent::Pressed(ButtonId::B) => buttons_pressed.1 = true,
-                ButtonEvent::Released(ButtonId::A) => buttons_pressed.0 = false,
-                ButtonEvent::Released(ButtonId::B) => buttons_pressed.1 = false,
-            }
-            match buttons_pressed {
-                (true, true) => matrix.display(fonts::CHECK_MARK, time).await,
-                (true, false) => matrix.display(fonts::ARROW_LEFT, time).await,
-                (false, true) => matrix.display(fonts::ARROW_RIGHT, time).await,
-                (false, false) => matrix.display(fonts::CROSS_MARK, time).await,
-            }
-        } else {
-            match buttons_pressed {
-                (true, true) => matrix.display(fonts::CHECK_MARK, time).await,
-                (true, false) => matrix.display(fonts::ARROW_LEFT, time).await,
-                (false, true) => matrix.display(fonts::ARROW_RIGHT, time).await,
-                (false, false) => matrix.display(fonts::CROSS_MARK, time).await,
-            }
+        match select(
+            SIGNAL_A.wait().with_timeout(delay),
+            SIGNAL_B.wait().with_timeout(delay),
+        )
+        .await
+        {
+            Either::First(Ok(ButtonEvent::Pressed)) => info!("A pressed"),
+            Either::First(Ok(ButtonEvent::Released)) => info!("A released"),
+            Either::Second(Ok(ButtonEvent::Pressed)) => info!("B pressed"),
+            Either::Second(Ok(ButtonEvent::Released)) => info!("B released"),
+            Either::First(Err(_)) | Either::Second(Err(_)) => {} //done instead of _ => {} to prevent bugs
         }
     }
 }
